@@ -1,7 +1,6 @@
 ' Hidden launcher for rtl-cursor-watch-host.exe.
-' The host is a Windows-subsystem process, so it has no console. powershell.exe
-' is a console app: Windows shows that hidden console for ~2s on a normal
-' Cursor close (CTRL_CLOSE), but not on End Task.
+' The host is a Windows-subsystem process and has no console of its own.
+' It also hides the Agent worker console as soon as Windows shows it.
 Option Explicit
 Dim sh, fso, dir, ps1, host, lockPath, held
 Set sh = CreateObject("Wscript.Shell")
@@ -33,9 +32,6 @@ If fso.FileExists(host) Then
   If StartWatcherHost(host, ps1) Then
     WScript.Quit 0
   End If
-End If
-If StartWatcherViaWmi(ps1) Then
-  WScript.Quit 0
 End If
 WScript.Quit 1
 
@@ -101,25 +97,6 @@ Function StartWatcherHostShell(hostPath, ps1Path)
   app.ShellExecute hostPath, """" & ps1Path & """", fso.GetParentFolderName(hostPath), "open", 0
   If Err.Number = 0 Then
     StartWatcherHostShell = True
-  End If
-End Function
-
-Function StartWatcherViaWmi(ps1Path)
-  Dim startup, proc, pid, result, cmd
-  StartWatcherViaWmi = False
-  cmd = "powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & ps1Path & """"
-  On Error Resume Next
-  Set startup = GetObject("winmgmts:Win32_ProcessStartup").SpawnInstance_
-  If Err.Number <> 0 Then
-    Err.Clear
-    Exit Function
-  End If
-  startup.ShowWindow = 0
-  Set proc = GetObject("winmgmts:Win32_Process")
-  Err.Clear
-  result = proc.Create(cmd, Null, startup, pid)
-  If result = 0 And Err.Number = 0 Then
-    StartWatcherViaWmi = True
   End If
 End Function
 

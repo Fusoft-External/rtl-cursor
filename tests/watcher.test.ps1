@@ -6,11 +6,14 @@ $vbsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-wa
 $vbs = [System.IO.File]::ReadAllText($vbsPath)
 if ($vbs -notmatch 'rtl-cursor-watch-host\.exe') { throw "launcher must start the Windows-subsystem host so the helper has no console" }
 if ($vbs -match '16777224|CreateFlags\s*=\s*8\b') { throw "DETACHED_PROCESS must not be used; powershell exits immediately" }
-if ($vbs -notmatch 'StartWatcherViaWmi') { throw "WMI powershell remains the fallback when the windowless host is missing" }
+if ($vbs -match 'powershell\.exe -') { throw "the launcher must not start powershell.exe; that console flashes on screen" }
 $hostCsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-watch-host.cs"
 $hostCs = [System.IO.File]::ReadAllText($hostCsPath)
 if ($hostCs -notmatch 'target:winexe') { throw "watch host must compile as a Windows-subsystem executable" }
 if ($hostCs -notmatch 'STAThread') { throw "watch host must run the PowerShell runspace as STA" }
+if ($hostCs -notmatch 'SetWinEventHook') { throw "watch host must hide Cursor agent consoles as soon as Windows shows them" }
+$watcherText = [System.IO.File]::ReadAllText($watcherPath)
+if ($watcherText -match 'Add-Type') { throw "watcher must not compile helper code with csc.exe; that opens a console" }
 $hostExePath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-watch-host.exe"
 if (-not (Test-Path -LiteralPath $hostExePath)) { throw "watch host executable is missing" }
 $tokens = $null
