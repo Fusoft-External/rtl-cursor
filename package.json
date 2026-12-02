@@ -2,7 +2,7 @@
 	"name": "rtl-cursor",
 	"displayName": "RTL Grok Build (Cursor), VS Code & Antigravity",
 	"description": "Smart RTL for Grok Build (formerly Cursor), VS Code, and Antigravity. Chat, Agent, Plan, Canvas, and Markdown. In Grok Build, composer typing, the queue, and Plan follow the text direction. Fonts stay yours. RTL text is right-aligned; code and English stay left-to-right.",
-	"version": "1.0.23",
+	"version": "1.0.24",
 	"publisher": "fusoft",
 	"license": "Apache-2.0",
 	"icon": "resources/icon.png",
