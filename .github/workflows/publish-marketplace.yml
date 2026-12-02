@@ -51,5 +51,5 @@ jobs:
         run: npm ci --prefix .github/ci --no-audit --no-fund
       - name: Publish the validated VSIX with OIDC
         run: node .github/ci/node_modules/@vscode/vsce/vsce publish --packagePath "release-assets/rtl-cursor-$RELEASE_VERSION.vsix" --oidc
-      - name: Wait until the version is public, then match the download
+      - name: Verify the versioned Marketplace download against the built VSIX
         run: node .github/scripts/marketplace-version.cjs verify "release-assets/rtl-cursor-$RELEASE_VERSION.vsix"
