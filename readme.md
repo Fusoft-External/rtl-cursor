@@ -29,7 +29,7 @@
 
 ### نصب آفلاین از طریق فایل VSIX:
 
-1. فایل `releases/rtl-cursor-1.0.25.vsix` را دانلود کنید (یا از [Releases گیت‌هاب](https://github.com/Fusoft-External/rtl-cursor/releases)).
+1. فایل `releases/rtl-cursor-1.0.26.vsix` را دانلود کنید (یا از [Releases گیت‌هاب](https://github.com/Fusoft-External/rtl-cursor/releases)).
 2. در ادیتور (VS Code، Cursor یا Antigravity IDE) کلیدهای **`Ctrl + Shift + P`** را فشار دهید.
 3. دستور **`Extensions: Install from VSIX...`** را جستجو و فایل VSIX را انتخاب کنید.
 4. روی دکمهٔ نوار وضعیت پایین صفحه کلیک کرده یا دستور **`RTL Cursor: Enable`** را اجرا نمایید.
@@ -85,6 +85,12 @@ powershell.exe -NoProfile -File .\update-agent-watcher.ps1
 - **بررسی لاگ‌ها:** گزارش لودر در `%USERPROFILE%\rtl-cursor.log` و گزارش مراقب پس‌زمینه در `%USERPROFILE%\rtl-cursor-watch.log` ذخیره می‌شود.
 
 ---
+
+## تغییرات نسخه ۱.۰.۲۶
+
+- در کامپوزر چت، اگر بند با انگلیسی شروع شود ولی متن غالب فارسی باشد، راست‌چین می‌ماند. جهت در CSS می‌ماند تا ادیتور آن را پاک نکند.
+- موقع بستن Grok Build، کنسول‌های عامل قبل از نمایان شدن کامل مخفی می‌شوند تا پنجرهٔ cmd یک لحظه نیاید.
+- بعد از نصب، Grok Build را یک‌بار کامل ببندید و دوباره باز کنید.
 
 ## تغییرات نسخه ۱.۰.۲۵
 

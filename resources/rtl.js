@@ -1103,7 +1103,6 @@
         '}',
         'html[data-cursor-rtl-grok] :is(',
         '  .mg-queue-label,',
-        '  [data-composer-editor] .ProseMirror,',
         '  [data-component="plan-todos"] textarea,',
         '  [data-todo-id] textarea,',
         '  .ui-rich-text-editor .ProseMirror,',
@@ -1869,6 +1868,50 @@
         appliedCount++;
     }
 
+    var composerStyle = null;
+    var lastComposerStyleText = "";
+
+    // ProseMirror drops dir attributes, and plaintext on the editor follows only
+    // the first strong character. A stylesheet direction survives both.
+    function applyGrokComposerCss() {
+        if (!composerStyle) {
+            composerStyle = document.createElement("style");
+            composerStyle.setAttribute("data-cursor-rtl-composer-style", "true");
+            (document.head || document.documentElement).appendChild(composerStyle);
+        }
+        var rules = [];
+        var hosts = document.querySelectorAll("[data-composer-editor]");
+        for (var i = 0; i < hosts.length; i++) {
+            var host = hosts[i];
+            var id = host.getAttribute("data-cursor-rtl-composer");
+            if (!id) {
+                id = String(i + 1);
+                host.setAttribute("data-cursor-rtl-composer", id);
+            }
+            var editor = host.querySelector(".ProseMirror");
+            if (!editor) continue;
+            var blocks = editor.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote");
+            var scope = '[data-cursor-rtl-composer="' + id + '"] .ProseMirror';
+            if (!blocks.length) {
+                var only = getTextDir(editor.textContent || "");
+                rules.push(scope + " { direction: " + only + " !important; unicode-bidi: isolate !important; text-align: " + (only === "rtl" ? "right" : "left") + " !important; }");
+                continue;
+            }
+            for (var b = 0; b < blocks.length; b++) {
+                var block = blocks[b];
+                var dir = getTextDir(block.textContent || "");
+                var relative = getPlanRelativeSelector(block, editor);
+                if (!relative) continue;
+                rules.push(scope + " > " + relative + " { direction: " + dir + " !important; unicode-bidi: isolate !important; text-align: " + (dir === "rtl" ? "right" : "left") + " !important; }");
+            }
+        }
+        var next = rules.join("\n");
+        if (next !== lastComposerStyleText) {
+            lastComposerStyleText = next;
+            composerStyle.textContent = next;
+        }
+    }
+
     // Sent chat already has native dir. Queue chrome, the card, and the
     // composer toolbar stay LTR; only the text the rewrite stopped aligning
     // receives dir=auto, which follows the text as it is typed.
@@ -1909,6 +1952,7 @@
             if (plans[p].closest && plans[p].closest("[data-composer-editor]")) continue;
             markGrokAuto(plans[p]);
         }
+        if (root === document || root === document.documentElement) applyGrokComposerCss();
         var cardSpans = root.querySelectorAll("[data-plan-execution-card] span");
         for (var s = 0; s < cardSpans.length; s++) {
             var span = cardSpans[s];

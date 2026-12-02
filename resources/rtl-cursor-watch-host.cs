@@ -7,7 +7,6 @@
 //
 // csc /nologo /target:winexe /optimize+ /r:"System.Management.Automation.dll" /out:rtl-cursor-watch-host.exe rtl-cursor-watch-host.cs
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
@@ -25,7 +24,6 @@ internal static class RtlCursorWatchHost
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint TH32CS_SNAPPROCESS = 0x00000002;
     private const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     private delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint eventThread, uint eventTime);
@@ -130,75 +128,59 @@ internal static class RtlCursorWatchHost
         EnumWindows(_enumProc, IntPtr.Zero);
     }
 
+    private static void HideConsole(IntPtr hwnd)
+    {
+        ShowWindow(hwnd, SW_HIDE);
+        SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
     private static void Consider(IntPtr hwnd)
     {
         StringBuilder className = new StringBuilder(64);
         if (GetClassName(hwnd, className, className.Capacity) == 0) return;
         if (!string.Equals(className.ToString(), "ConsoleWindowClass", StringComparison.Ordinal)) return;
-        StringBuilder title = new StringBuilder(520);
-        GetWindowText(hwnd, title, title.Capacity);
         uint pid;
         GetWindowThreadProcessId(hwnd, out pid);
-        if (!IsAgentConsole(pid, title.ToString())) return;
-        ShowWindow(hwnd, SW_HIDE);
-        SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // Hide before identifying. A process snapshot left the console visible
+        // long enough to flash on a normal close.
+        if (!LooksLikeAgentConsole(pid)) return;
+        HideConsole(hwnd);
     }
 
-    private static bool IsAgentConsole(uint pid, string title)
+    private static bool LooksLikeAgentConsole(uint pid)
     {
-        if (title != null && title.IndexOf("cursor-agent-worker", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            return true;
-        }
-        Dictionary<uint, uint> parents = new Dictionary<uint, uint>();
-        Dictionary<uint, string> names = new Dictionary<uint, string>();
-        IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return false;
-        try
-        {
-            PROCESSENTRY32 entry = new PROCESSENTRY32();
-            entry.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32));
-            if (!Process32First(snap, ref entry)) return false;
-            do
-            {
-                parents[entry.th32ProcessID] = entry.th32ParentProcessID;
-                names[entry.th32ProcessID] = entry.szExeFile ?? "";
-            }
-            while (Process32Next(snap, ref entry));
-        }
-        finally
-        {
-            CloseHandle(snap);
-        }
-
         uint current = pid;
-        for (int depth = 0; depth < 8 && current != 0; depth++)
+        for (int depth = 0; depth < 6 && current != 0; depth++)
         {
-            string name;
-            if (!names.TryGetValue(current, out name)) break;
-            if (name.IndexOf("cursor-agent", StringComparison.OrdinalIgnoreCase) >= 0) return true;
             string path = ImagePath(current);
-            if (path.IndexOf("cursor-agent-worker", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (name.Equals("Cursor.exe", StringComparison.OrdinalIgnoreCase))
+            if (path.IndexOf("cursor-agent", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                path.IndexOf("agent-cli", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                string owner = "";
-                names.TryGetValue(pid, out owner);
-                if (owner == null) owner = "";
-                if (owner.Equals("node.exe", StringComparison.OrdinalIgnoreCase) ||
-                    owner.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase) ||
-                    owner.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase) ||
-                    owner.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase) ||
-                    owner.Equals("uvx.exe", StringComparison.OrdinalIgnoreCase) ||
-                    owner.Equals("csc.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
+                return true;
             }
-            uint parent;
-            if (!parents.TryGetValue(current, out parent) || parent == current) break;
+            uint parent = ParentProcessId(current);
+            if (parent == 0 || parent == current) break;
             current = parent;
         }
         return false;
+    }
+
+    private static uint ParentProcessId(uint pid)
+    {
+        IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == IntPtr.Zero) return 0;
+        try
+        {
+            PROCESS_BASIC_INFORMATION info = new PROCESS_BASIC_INFORMATION();
+            int returned;
+            int status = NtQueryInformationProcess(handle, 0, ref info, Marshal.SizeOf(info), out returned);
+            if (status != 0) return 0;
+            return (uint)info.InheritedFromUniqueProcessId.ToInt64();
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     private static string ImagePath(uint pid)
@@ -218,20 +200,15 @@ internal static class RtlCursorWatchHost
         }
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct PROCESSENTRY32
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_BASIC_INFORMATION
     {
-        public uint dwSize;
-        public uint cntUsage;
-        public uint th32ProcessID;
-        public IntPtr th32DefaultHeapID;
-        public uint th32ModuleID;
-        public uint cntThreads;
-        public uint th32ParentProcessID;
-        public int pcPriClassBase;
-        public uint dwFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szExeFile;
+        public IntPtr Reserved1;
+        public IntPtr PebBaseAddress;
+        public IntPtr Reserved2_0;
+        public IntPtr Reserved2_1;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -254,8 +231,6 @@ internal static class RtlCursorWatchHost
     private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")]
@@ -270,16 +245,12 @@ internal static class RtlCursorWatchHost
     private static extern bool TranslateMessage(ref MSG message);
     [DllImport("user32.dll")]
     private static extern IntPtr DispatchMessage(ref MSG message);
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    private static extern bool Process32First(IntPtr snapshot, ref PROCESSENTRY32 entry);
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    private static extern bool Process32Next(IntPtr snapshot, ref PROCESSENTRY32 entry);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(int access, bool inherit, uint processId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref PROCESS_BASIC_INFORMATION info, int size, out int returned);
 }
