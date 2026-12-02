@@ -21,7 +21,23 @@
         isCanvasDocument = false;
     }
 
-    console.log(RTL_LOG, "rtl.js started at", new Date().toISOString(), "canvas=" + isCanvasDocument);
+    // The renamed Agents window (Grok Build) is cursor-file://renderer/index.html.
+    // Chat bubbles there already carry their own dir. This mode only repairs
+    // the composer, the queue label, and Plan — the surfaces the rewrite left LTR.
+    var isGrokBuildDocument = false;
+    try {
+        var grokHref = String(location && location.href || "");
+        isGrokBuildDocument = window.__cursorRtlHost === "grok-build" ||
+            /cursor-file:\/\/renderer\/index\.html(?:[?#]|$)/.test(grokHref) ||
+            /\/molten\/dist\/renderer\/index\.html(?:[?#]|$)/.test(grokHref);
+    } catch (e) {
+        isGrokBuildDocument = false;
+    }
+    if (isGrokBuildDocument) {
+        try { document.documentElement.setAttribute("data-cursor-rtl-grok", "true"); } catch (e) {}
+    }
+
+    console.log(RTL_LOG, "rtl.js started at", new Date().toISOString(), "canvas=" + isCanvasDocument, "grok=" + isGrokBuildDocument);
 
     function removeExistingCursorRtlStyles() {
         var styles = document.querySelectorAll('style');
@@ -1078,6 +1094,24 @@
     })).join(', ');
     style.textContent += '\n' + VSCODE_NATIVE_TEXT_SELECTOR + ' { unicode-bidi: plaintext !important; text-align: start !important; }\n';
 
+    // Grok Build only. The attribute is absent on the IDE workbench, VS Code,
+    // and Antigravity, so these rules cannot restyle the older surfaces.
+    style.textContent += [
+        'html[data-cursor-rtl-grok] :is(',
+        '  .mg-queue-label,',
+        '  [data-composer-editor] .ProseMirror,',
+        '  [data-composer-editor] .ProseMirror :is(p, li, h1, h2, h3, h4, h5, h6, blockquote),',
+        '  [data-component="plan-todos"] textarea,',
+        '  [data-todo-id] textarea,',
+        '  .ui-rich-text-editor .ProseMirror,',
+        '  .ui-rich-text-editor .ProseMirror :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th),',
+        '  [data-plan-execution-card] span',
+        ') {',
+        '  unicode-bidi: plaintext !important;',
+        '  text-align: start !important;',
+        '}'
+    ].join('\n') + '\n';
+
     /* Containers whose children manage their own DOM (mermaid diagrams and most
        TipTap editors). Plan-rendered TipTap content and Agent Window prompt input
        are allowed below because they need per-element direction while editing. */
@@ -1814,7 +1848,70 @@
     }
     // --- end Editor RTL ----------------------------------------------------
 
+    function markGrokAuto(el) {
+        if (!el || el.getAttribute("dir") === "auto") return;
+        el.setAttribute("dir", "auto");
+        appliedCount++;
+    }
+
+    // Sent chat already has native dir. Queue chrome, the card, and the
+    // composer toolbar stay LTR; only the text the rewrite stopped aligning
+    // receives dir=auto, which follows the text as it is typed.
+    function applyGrokBuildSurfaces(root) {
+        if (!root || !root.querySelectorAll) return;
+        var protectedSurface = "[data-sent-message-bubble], [data-sent-message], [data-human-message], [data-sent-message-bubble-text]";
+        function blocked(el) {
+            return Boolean(el.closest && el.closest(protectedSurface));
+        }
+        // dir=auto on the contenteditable root hides descendant text from its
+        // own heuristic, so the caret stays LTR. Mark each block instead. A
+        // root with no blocks (or the Plan editor, whose node views reject
+        // inner dir writes) keeps a single dir=auto on the editor element.
+        var composers = root.querySelectorAll("[data-composer-editor] .ProseMirror");
+        for (var i = 0; i < composers.length; i++) {
+            var editor = composers[i];
+            if (blocked(editor)) continue;
+            var blocks = editor.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote");
+            if (!blocks.length) {
+                markGrokAuto(editor);
+                continue;
+            }
+            for (var b = 0; b < blocks.length; b++) {
+                if (!blocked(blocks[b])) markGrokAuto(blocks[b]);
+            }
+        }
+        var queues = root.querySelectorAll(".mg-queue-label");
+        for (var q = 0; q < queues.length; q++) {
+            if (!blocked(queues[q])) markGrokAuto(queues[q]);
+        }
+        var todos = root.querySelectorAll('[data-component="plan-todos"] textarea, [data-todo-id] textarea');
+        for (var t = 0; t < todos.length; t++) {
+            if (!blocked(todos[t])) markGrokAuto(todos[t]);
+        }
+        var plans = root.querySelectorAll(".ui-rich-text-editor .ProseMirror");
+        for (var p = 0; p < plans.length; p++) {
+            if (blocked(plans[p])) continue;
+            if (plans[p].closest && plans[p].closest("[data-composer-editor]")) continue;
+            markGrokAuto(plans[p]);
+        }
+        var cardSpans = root.querySelectorAll("[data-plan-execution-card] span");
+        for (var s = 0; s < cardSpans.length; s++) {
+            var span = cardSpans[s];
+            if (blocked(span)) continue;
+            if (span.querySelector && span.querySelector("svg")) continue;
+            if (getTextDir(span.textContent || "") !== "rtl") continue;
+            markGrokAuto(span);
+        }
+    }
+
     function scanAll() {
+        if (isGrokBuildDocument) {
+            applyGrokBuildSurfaces(document);
+            try {
+                walkShadows(document.documentElement, applyGrokBuildSurfaces);
+            } catch (e) {}
+            return;
+        }
         scanRoot(document);
         if (!isCanvasDocument) {
             applyPlanDir();

@@ -1,8 +1,8 @@
 <div dir="rtl" align="right">
 
-# RTL Cursor, VS Code & Antigravity
+# RTL Grok Build (Cursor), VS Code & Antigravity
 
-افزونهٔ راست‌چین هوشمند برای **VS Code**، **Cursor** و **Antigravity IDE** — محیط چت، پنجرهٔ مستقل **Agents** در VS Code، دستیار هوش مصنوعی (Agent)، کامپوزر، فایل‌های Plan، **Canvas** و پیش‌نمایش Markdown، با حفظ فونت‌ها و تنظیمات خود ادیتور.
+افزونهٔ راست‌چین هوشمند برای **Grok Build (Cursor)**، **VS Code** و **Antigravity IDE**. کرسر حالا Grok Build نام دارد. محیط چت، پنجرهٔ مستقل **Agents** در VS Code، دستیار هوش مصنوعی (Agent)، کامپوزر، فایل‌های Plan، **Canvas** و پیش‌نمایش Markdown، با حفظ فونت‌ها و تنظیمات خود ادیتور.
 
 متن‌های RTL (فارسی و عربی) راست‌چین می‌شوند؛ بلوک‌های کد و واژه‌های انگلیسی **چپ‌چین** و خوانا باقی می‌مانند.
 
@@ -19,7 +19,7 @@
 - **ایزوله‌سازی دقیق کدها:** کدهای چندخطی، کلمات تک‌خطی (`code`) و ترمینال ادیتور با حفظ فونت تنظیم‌شدهٔ خودشان و جهت LTR کاملاً تفکیک شده می‌مانند.
 - **پشتیبانی Canvas:** پیش‌نمایش Canvas داخل چت و تب ویرایشگر Canvas هم RTL هوشمند می‌گیرند (تزریق به iframeهای محلی `127.0.0.1`).
 - **پشتیبانی VS Code:** چت بومی و پنجرهٔ مستقل **Agents**، از جمله نشست‌های Codex؛ پیام‌ها، پاسخ‌های در حال دریافت، کارت‌های سؤال و گزینه‌ها، فهرست کارها و عنوان نشست‌ها. در نسخه‌های پشتیبانی‌شدهٔ VS Code، فارسی‌نویسی کادر Monaco از موتور داخلی RTL استفاده می‌کند تا جهت متن، مکان‌نما و کلیک هماهنگ باشند.
-- **پشتیبانی سه محیط:** پشتیبانی **VS Code**، **Cursor IDE** و **Antigravity IDE**، با وضعیت فعال‌سازی و تنظیم بارگذاری فونت مستقل برای VS Code.
+- **پشتیبانی سه محیط:** پشتیبانی **Grok Build (Cursor)**، **VS Code** و **Antigravity IDE**، با وضعیت فعال‌سازی و تنظیم بارگذاری فونت مستقل برای VS Code.
 
 ---
 
@@ -29,7 +29,7 @@
 
 ### نصب آفلاین از طریق فایل VSIX:
 
-1. فایل `releases/rtl-cursor-1.0.22.vsix` را دانلود کنید (یا از [Releases گیت‌هاب](https://github.com/Fusoft-External/rtl-cursor/releases)).
+1. فایل `releases/rtl-cursor-1.0.23.vsix` را دانلود کنید (یا از [Releases گیت‌هاب](https://github.com/Fusoft-External/rtl-cursor/releases)).
 2. در ادیتور (VS Code، Cursor یا Antigravity IDE) کلیدهای **`Ctrl + Shift + P`** را فشار دهید.
 3. دستور **`Extensions: Install from VSIX...`** را جستجو و فایل VSIX را انتخاب کنید.
 4. روی دکمهٔ نوار وضعیت پایین صفحه کلیک کرده یا دستور **`RTL Cursor: Enable`** را اجرا نمایید.
@@ -85,6 +85,13 @@ powershell.exe -NoProfile -File .\update-agent-watcher.ps1
 - **بررسی لاگ‌ها:** گزارش لودر در `%USERPROFILE%\rtl-cursor.log` و گزارش مراقب پس‌زمینه در `%USERPROFILE%\rtl-cursor-watch.log` ذخیره می‌شود.
 
 ---
+
+## تغییرات نسخه ۱.۰.۲۳
+
+- کرسر به **Grok Build** تغییر نام داده است. اسم افزونه **RTL Grok Build (Cursor), VS Code & Antigravity** است.
+- در پنجرهٔ جدید Agents، تایپ کامپوزر، متن صف و Plan راست‌چین می‌شوند. چتِ ارسال‌شده مثل قبل می‌ماند.
+- رفتار VS Code، Antigravity و ادیتور قبلی کرسر تغییر نکرده است.
+- بعد از نصب، Grok Build را یک‌بار کامل ببندید و دوباره باز کنید. Reload Window کافی نیست.
 
 ## تغییرات نسخه ۱.۰.۲۲
 

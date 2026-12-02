@@ -6,7 +6,7 @@
     var LOG_PREFIX = "[RTL Cursor Loader]";
     var homeDir = os.homedir();
     var LOG_FILE = path.join(homeDir, "rtl-cursor.log");
-    var LOADER_VERSION = "1.0.22";
+    var LOADER_VERSION = "1.0.23";
     var EXT_DIR_RE = /^(?:peyma|fusoft)\.rtl-cursor-(\d+)\.(\d+)\.(\d+)/;
 
     function log() {
@@ -149,6 +149,16 @@
         );
     }
 
+    // Grok Build (the renamed Cursor desktop app) draws the Agents window from
+    // molten/renderer, not the VS Code workbench. Only that top-level document
+    // is injected; nested frames keep their own URLs.
+    function isGrokBuildUrl(url) {
+        return typeof url === "string" && (
+            /cursor-file:\/\/renderer\/index\.html(?:[?#]|$)/.test(url) ||
+            /\/molten\/dist\/renderer\/index\.html(?:[?#]|$)/.test(url)
+        );
+    }
+
     // Cursor Canvas is served from a local Node server (127.0.0.1:ephemeral)
     // and mounted as preview iframes in chat + as the canvas editor document.
     function isCanvasUrl(url) {
@@ -164,7 +174,7 @@
     }
 
     function isInjectableUrl(url) {
-        return isWorkbenchUrl(url) || isCanvasUrl(url);
+        return isWorkbenchUrl(url) || isCanvasUrl(url) || isGrokBuildUrl(url);
     }
 
     function frameKey(frame) {

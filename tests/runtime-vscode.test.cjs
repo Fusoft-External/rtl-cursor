@@ -115,6 +115,23 @@ for (const page of ["workbench.html", "workbench-jetski-agent.html", "workbench-
   });
 }
 
+test("the loader injects the renamed Grok Build agents window and skips its nested frames", async () => {
+  for (const url of [
+    "cursor-file://renderer/index.html?launchWindow=1&hostedLabel=Grok+Build+3.32.24",
+    "cursor-file://renderer/index.html",
+    "file:///C:/Program/cursor/resources/app/molten/dist/renderer/index.html"
+  ]) {
+    const h = await load(url);
+    assert.equal(h.scripts.length, 2, url);
+  }
+  for (const url of [
+    "cursor-file://renderer/visualization-frame.html",
+    "cursor-file://renderer/assets/index.html"
+  ]) {
+    assert.equal((await load(url)).scripts.length, 0, url);
+  }
+});
+
 test("the loader skips unrelated webviews and pages", async () => {
   for (const url of ["https://example.com/", "about:blank", "vscode-webview://id/index.html", "file:///tmp/sessions.html"]) {
     assert.equal((await load(url)).scripts.length, 0, url);
