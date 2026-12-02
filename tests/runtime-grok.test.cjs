@@ -39,7 +39,7 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
       </div>
     </div>
     <div data-composer-editor>
-      <div id="composer" class="ProseMirror" contenteditable="true"><p id="composerLine">سلام دنیا</p></div>
+      <div id="composer" class="ProseMirror" contenteditable="true"><p id="composerLine">سلام دنیا</p><p id="composerMixed">check ترتیب رو ببین</p><p id="composerEnglish">check this order</p></div>
     </div>
     <div data-component="plan-todos">
       <div data-todo-id="1"><textarea id="todo">کار فارسی</textarea></div>
@@ -70,6 +70,8 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
           queueChrome: snapshot("queueChrome"),
           composer: snapshot("composer"),
           composerLine: snapshot("composerLine"),
+          composerMixed: snapshot("composerMixed"),
+          composerEnglish: snapshot("composerEnglish"),
           todo: snapshot("todo"),
           plan: snapshot("plan"),
           planLine: snapshot("planLine"),
@@ -94,11 +96,18 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
   assert.ok(match, result.stderr + result.stdout.slice(-1200));
   const data = JSON.parse(decodeURIComponent(match[1]));
   assert.equal(data.host, "true");
-  for (const id of ["queue", "composerLine", "todo", "plan", "planTitle"]) {
+  for (const id of ["queue", "todo", "plan", "planTitle"]) {
     assert.equal(data[id].dir, "auto", id);
     assert.equal(data[id].bidi, "plaintext", id);
     assert.equal(data[id].direction, "rtl", id);
   }
+  for (const id of ["composerLine", "composerMixed"]) {
+    assert.equal(data[id].dir, "rtl", id);
+    assert.equal(data[id].bidi, "isolate", id);
+    assert.equal(data[id].direction, "rtl", id);
+  }
+  assert.equal(data.composerEnglish.dir, "ltr");
+  assert.equal(data.composerEnglish.direction, "ltr");
   assert.equal(data.composer.dir, null, "The composer root must not isolate its paragraphs");
   assert.equal(data.planLine.dir, null, "Plan prose keeps ProseMirror's DOM and uses plaintext CSS");
   assert.equal(data.planLine.bidi, "plaintext");

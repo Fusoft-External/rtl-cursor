@@ -1097,10 +1097,13 @@
     // Grok Build only. The attribute is absent on the IDE workbench, VS Code,
     // and Antigravity, so these rules cannot restyle the older surfaces.
     style.textContent += [
+        'html[data-cursor-rtl-grok] [data-composer-editor] .ProseMirror :is(p, li, h1, h2, h3, h4, h5, h6, blockquote) {',
+        '  unicode-bidi: isolate !important;',
+        '  text-align: start !important;',
+        '}',
         'html[data-cursor-rtl-grok] :is(',
         '  .mg-queue-label,',
         '  [data-composer-editor] .ProseMirror,',
-        '  [data-composer-editor] .ProseMirror :is(p, li, h1, h2, h3, h4, h5, h6, blockquote),',
         '  [data-component="plan-todos"] textarea,',
         '  [data-todo-id] textarea,',
         '  .ui-rich-text-editor .ProseMirror,',
@@ -1854,6 +1857,18 @@
         appliedCount++;
     }
 
+    // dir=auto and plaintext follow only the first strong character, so a
+    // Persian paragraph that opens with an English word stays LTR. The older
+    // composer used the shared majority score instead.
+    function markGrokMajority(el) {
+        if (!el) return;
+        var text = typeof el.value === "string" && el.value ? el.value : (el.textContent || "");
+        var desired = getTextDir(text);
+        if (el.getAttribute("dir") === desired) return;
+        el.setAttribute("dir", desired);
+        appliedCount++;
+    }
+
     // Sent chat already has native dir. Queue chrome, the card, and the
     // composer toolbar stay LTR; only the text the rewrite stopped aligning
     // receives dir=auto, which follows the text as it is typed.
@@ -1873,11 +1888,11 @@
             if (blocked(editor)) continue;
             var blocks = editor.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote");
             if (!blocks.length) {
-                markGrokAuto(editor);
+                markGrokMajority(editor);
                 continue;
             }
             for (var b = 0; b < blocks.length; b++) {
-                if (!blocked(blocks[b])) markGrokAuto(blocks[b]);
+                if (!blocked(blocks[b])) markGrokMajority(blocks[b]);
             }
         }
         var queues = root.querySelectorAll(".mg-queue-label");
