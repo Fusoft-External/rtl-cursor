@@ -29,6 +29,7 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
       #queue, #composer, #plan, #planLine, #todo { display: block; width: 320px; }
     </style>
     <script>window.__cursorRtlHost = "grok-build";</script>
+    <main id="root">
     <div data-sent-message-bubble>
       <div id="sent" data-sent-message-bubble-text><p id="sentText">سلام، این چت ارسال‌شده است</p></div>
     </div>
@@ -38,8 +39,10 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
         <button id="queueChrome">Start Multitasking</button>
       </div>
     </div>
-    <div data-composer-editor>
-      <div id="composer" class="ProseMirror" contenteditable="true"><p id="composerLine">سلام دنیا</p><p id="composerMixed">check ترتیب رو ببین</p><p id="composerEnglish">check this order</p></div>
+    <div class="ui-prompt-input"><div data-composer-editor>
+      <textarea id="standIn" class="tiptap ProseMirror" data-prompt-stand-in></textarea>
+      <div id="composer" class="tiptap ProseMirror ui-prompt-input-editor__input" contenteditable="true"><p id="composerLine">سلام دنیا</p><p id="composerMixed">check ترتیب رو ببین</p><p id="composerEnglish">check this order</p></div>
+    </div>
     </div>
     <div data-component="plan-todos">
       <div data-todo-id="1"><textarea id="todo">کار فارسی</textarea></div>
@@ -53,17 +56,71 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
       </button>
     </div>
     <div class="ui-prompt-input"><p id="legacyPrompt">پیام کامپوزر قدیمی</p></div>
+    </main>
     <script>${runtime}</script>
     <script>
-      setTimeout(() => {
+      // Begin after the runtime's startup scans. The focused composer must
+      // update even when nothing else in the window changes.
+      setTimeout(async () => {
         const snapshot = (id) => {
           const el = document.getElementById(id);
           const s = getComputedStyle(el);
           return { dir: el.getAttribute("dir"), direction: s.direction, align: s.textAlign, bidi: s.unicodeBidi };
         };
+        const line = document.getElementById("composerEnglish");
+        const editor = document.getElementById("composer");
+        const standIn = document.getElementById("standIn");
+        const turns = [];
+        const prefixRightGaps = [];
+        const sample = () => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const text = range.getBoundingClientRect(), box = line.getBoundingClientRect();
+          if (line.textContent.startsWith("check ") && /[آ-ی]/.test(line.textContent)) {
+            const prefix = document.createRange();
+            prefix.setStart(line.firstChild, 0);
+            prefix.setEnd(line.firstChild, 5);
+            prefixRightGaps.push(Math.abs(box.right - prefix.getBoundingClientRect().right));
+          }
+          turns.push([line.textContent, getComputedStyle(line).direction,
+            Math.abs(box.right - text.right) < 2, Math.abs(box.left - text.left) < 2]);
+        };
+        const select = (el, endOnly) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          if (endOnly) range.collapse(false);
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+        };
+        editor.focus();
+        select(line, false);
+        document.execCommand("insertText", false, "check");
+        sample();
+        select(line, true);
+        document.execCommand("insertText", false, " ترتیب رو ببین");
+        sample();
+        select(line, false);
+        document.execCommand("insertText", false, "English again");
+        sample();
+        // A ProseMirror redraw or draft restore can replace text without input.
+        line.replaceChildren(document.createTextNode("check متن فارسی"));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        sample();
+        line.firstChild.deleteData(5, line.firstChild.length - 5);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        sample();
+        standIn.focus();
+        document.execCommand("insertText", false, "check");
+        const standInDirs = [getComputedStyle(standIn).direction];
+        document.execCommand("insertText", false, " فارسی");
+        standInDirs.push(getComputedStyle(standIn).direction);
+        standIn.select();
+        document.execCommand("delete");
+        standInDirs.push(getComputedStyle(standIn).direction);
         const result = document.createElement("pre");
         result.id = "results";
         result.textContent = encodeURIComponent(JSON.stringify({
+          turns, standInDirs, prefixRightGaps,
           host: document.documentElement.getAttribute("data-cursor-rtl-grok"),
           queue: snapshot("queue"),
           queueRow: snapshot("queueRow"),
@@ -84,12 +141,12 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
           legacyPrompt: snapshot("legacyPrompt")
         }));
         document.body.append(result);
-      }, 700);
+      }, 6200);
     </script>`);
   const result = spawnSync(browser, [
     "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run",
     "--user-data-dir=" + path.join(tempDir, "profile"),
-    "--dump-dom", "--virtual-time-budget=6000", pathToFileURL(fixture).href
+    "--dump-dom", "--virtual-time-budget=8500", pathToFileURL(fixture).href
   ], { encoding: "utf8", windowsHide: true, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stderr);
   const match = result.stdout.match(/<pre id="results">([^<]+)<\/pre>/);
@@ -102,11 +159,21 @@ test("Grok Build aligns the composer, queue, and plan without touching sent chat
     assert.equal(data[id].direction, "rtl", id);
   }
   for (const id of ["composerLine", "composerMixed"]) {
-    assert.equal(data[id].dir, "rtl", id);
+    assert.equal(data[id].dir, null, "ProseMirror owns paragraph attributes");
     assert.equal(data[id].bidi, "isolate", id);
     assert.equal(data[id].direction, "rtl", id);
   }
-  assert.equal(data.composerEnglish.dir, "ltr");
+  assert.deepEqual(data.turns, [
+    ["check", "ltr", false, true],
+    ["check ترتیب رو ببین", "rtl", true, false],
+    ["English again", "ltr", false, true],
+    ["check متن فارسی", "rtl", true, false],
+    ["check", "ltr", false, true]
+  ]);
+  assert.equal(data.prefixRightGaps.length, 2);
+  assert.ok(data.prefixRightGaps.every(gap => gap < 2), "The leading English word is at the right edge of mixed RTL text");
+  assert.deepEqual(data.standInDirs, ["ltr", "rtl", "ltr"]);
+  assert.equal(data.composerEnglish.dir, null);
   assert.equal(data.composerEnglish.direction, "ltr");
   assert.equal(data.composer.dir, null, "The composer root must not isolate its paragraphs");
   assert.equal(data.planLine.dir, null, "Plan prose keeps ProseMirror's DOM and uses plaintext CSS");

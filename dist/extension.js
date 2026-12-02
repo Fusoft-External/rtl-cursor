@@ -558,41 +558,15 @@ async function installBackgroundWatchNow(extensionPath) {
       copyAtomicFile(srcLoader, watchLoaderCachePath());
     }
     const vbs = watchVbsPath();
-    if (!fs3.existsSync(script)) {
-      return;
-    }
     if (alreadyRunning) return;
-    const runCmd = `wscript.exe //nologo //B "${(vbs || script).replace(/"/g, '\\"')}"`;
-    // reg.exe is a console program and flashes a window. The windowless
-    // launcher writes the same Run value itself.
-    if (fs3.existsSync(vbs)) {
-      child_process.spawn(
-        "wscript.exe",
-        ["//nologo", "//B", vbs],
-        { detached: true, stdio: "ignore", windowsHide: true }
-      ).unref();
-    } else {
-      child_process.spawn(
-        "reg",
-        ["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", WATCH_RUN_VALUE, "/t", "REG_SZ", "/d", runCmd, "/f"],
-        { detached: true, stdio: "ignore", windowsHide: true }
-      ).unref();
-      child_process.spawn(
-        "powershell.exe",
-        [
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-WindowStyle",
-          "Hidden",
-          "-File",
-          script
-        ],
-        { detached: true, stdio: "ignore", windowsHide: true }
-      ).unref();
+    if (!fs3.existsSync(script) || !fs3.existsSync(vbs) || !fs3.existsSync(watchHostPath())) {
+      throw new Error("Background watcher requires the bundled script, windowless launcher and host.");
     }
+    child_process.spawn(
+      "wscript.exe",
+      ["//nologo", "//B", vbs],
+      { detached: true, stdio: "ignore", windowsHide: true }
+    ).unref();
   } catch (err) {
     console.error("[RTL Cursor] failed to install background watch:", err);
   }

@@ -787,40 +787,40 @@
         }
 
         /* ===== Cursor Canvas (iframe preview + canvas editor) ===== */
-        #root p,
-        #root li,
-        #root h1,
-        #root h2,
-        #root h3,
-        #root h4,
-        #root h5,
-        #root h6,
-        #root blockquote,
-        #root td,
-        #root th,
-        #root label,
-        #root button,
-        #root [data-cursor-rtl-canvas-text="true"] {
+        :where(html[data-cursor-rtl-canvas]) #root p,
+        :where(html[data-cursor-rtl-canvas]) #root li,
+        :where(html[data-cursor-rtl-canvas]) #root h1,
+        :where(html[data-cursor-rtl-canvas]) #root h2,
+        :where(html[data-cursor-rtl-canvas]) #root h3,
+        :where(html[data-cursor-rtl-canvas]) #root h4,
+        :where(html[data-cursor-rtl-canvas]) #root h5,
+        :where(html[data-cursor-rtl-canvas]) #root h6,
+        :where(html[data-cursor-rtl-canvas]) #root blockquote,
+        :where(html[data-cursor-rtl-canvas]) #root td,
+        :where(html[data-cursor-rtl-canvas]) #root th,
+        :where(html[data-cursor-rtl-canvas]) #root label,
+        :where(html[data-cursor-rtl-canvas]) #root button,
+        :where(html[data-cursor-rtl-canvas]) #root [data-cursor-rtl-canvas-text="true"] {
             unicode-bidi: plaintext !important;
             text-align: start !important;
         }
 
-        #root code,
-        #root pre,
-        #root kbd,
-        #root samp,
-        #root [data-code],
-        #root .monaco-editor,
-        #root svg text {
+        :where(html[data-cursor-rtl-canvas]) #root code,
+        :where(html[data-cursor-rtl-canvas]) #root pre,
+        :where(html[data-cursor-rtl-canvas]) #root kbd,
+        :where(html[data-cursor-rtl-canvas]) #root samp,
+        :where(html[data-cursor-rtl-canvas]) #root [data-code],
+        :where(html[data-cursor-rtl-canvas]) #root .monaco-editor,
+        :where(html[data-cursor-rtl-canvas]) #root svg text {
             direction: ltr !important;
             text-align: left !important;
             unicode-bidi: plaintext !important;
         }
 
         /* Keep charts / diffs visually stable under RTL */
-        #root svg,
-        #root canvas,
-        #root table {
+        :where(html[data-cursor-rtl-canvas]) #root svg,
+        :where(html[data-cursor-rtl-canvas]) #root canvas,
+        :where(html[data-cursor-rtl-canvas]) #root table {
             unicode-bidi: isolate !important;
         }
     `;
@@ -1856,60 +1856,45 @@
         appliedCount++;
     }
 
-    // dir=auto and plaintext follow only the first strong character, so a
-    // Persian paragraph that opens with an English word stays LTR. The older
-    // composer used the shared majority score instead.
-    function markGrokMajority(el) {
-        if (!el) return;
-        var text = typeof el.value === "string" && el.value ? el.value : (el.textContent || "");
-        var desired = getTextDir(text);
-        if (el.getAttribute("dir") === desired) return;
-        el.setAttribute("dir", desired);
-        appliedCount++;
-    }
+    var grokComposerHosts = new WeakSet();
+    var grokComposerId = 0;
 
-    var composerStyle = null;
-    var lastComposerStyleText = "";
+    // Keep direction in CSS outside the editable DOM. ProseMirror can replace
+    // paragraphs during a transaction, and the startup textarea changes value
+    // without emitting a DOM mutation.
+    function observeGrokComposer(host) {
+        if (grokComposerHosts.has(host)) return;
+        grokComposerHosts.add(host);
+        var id = String(++grokComposerId);
+        host.setAttribute('data-cursor-rtl-composer', id);
+        var scope = '[data-composer-editor][data-cursor-rtl-composer="' + id + '"]';
+        var sheet = document.createElement('style');
+        sheet.setAttribute('data-cursor-rtl-composer-style', 'true');
 
-    // ProseMirror drops dir attributes, and plaintext on the editor follows only
-    // the first strong character. A stylesheet direction survives both.
-    function applyGrokComposerCss() {
-        if (!composerStyle) {
-            composerStyle = document.createElement("style");
-            composerStyle.setAttribute("data-cursor-rtl-composer-style", "true");
-            (document.head || document.documentElement).appendChild(composerStyle);
-        }
-        var rules = [];
-        var hosts = document.querySelectorAll("[data-composer-editor]");
-        for (var i = 0; i < hosts.length; i++) {
-            var host = hosts[i];
-            var id = host.getAttribute("data-cursor-rtl-composer");
-            if (!id) {
-                id = String(i + 1);
-                host.setAttribute("data-cursor-rtl-composer", id);
+        function refresh() {
+            if (sheet.parentNode !== host) host.appendChild(sheet);
+            var rules = [];
+            function rule(el, text) {
+                var dir = getTextDir(text);
+                var selector = scope + ' > ' + getPlanRelativeSelector(el, host);
+                rules.push(selector + ' { direction: ' + dir + ' !important; unicode-bidi: isolate !important; text-align: ' +
+                    (dir === 'rtl' ? 'right' : 'left') + ' !important; }');
             }
-            var editor = host.querySelector(".ProseMirror");
-            if (!editor) continue;
-            var blocks = editor.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote");
-            var scope = '[data-cursor-rtl-composer="' + id + '"] .ProseMirror';
-            if (!blocks.length) {
-                var only = getTextDir(editor.textContent || "");
-                rules.push(scope + " { direction: " + only + " !important; unicode-bidi: isolate !important; text-align: " + (only === "rtl" ? "right" : "left") + " !important; }");
-                continue;
+            var editor = host.querySelector('.ProseMirror:not(textarea)');
+            if (editor) {
+                var blocks = editor.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote');
+                if (!blocks.length) rule(editor, editor.textContent);
+                for (var i = 0; i < blocks.length; i++) rule(blocks[i], blocks[i].textContent);
             }
-            for (var b = 0; b < blocks.length; b++) {
-                var block = blocks[b];
-                var dir = getTextDir(block.textContent || "");
-                var relative = getPlanRelativeSelector(block, editor);
-                if (!relative) continue;
-                rules.push(scope + " > " + relative + " { direction: " + dir + " !important; unicode-bidi: isolate !important; text-align: " + (dir === "rtl" ? "right" : "left") + " !important; }");
-            }
+            var standIn = host.querySelector('textarea[data-prompt-stand-in]');
+            if (standIn) rule(standIn, standIn.value);
+            var next = rules.join('\n');
+            if (sheet.textContent !== next) sheet.textContent = next;
         }
-        var next = rules.join("\n");
-        if (next !== lastComposerStyleText) {
-            lastComposerStyleText = next;
-            composerStyle.textContent = next;
-        }
+
+        refresh();
+        host.addEventListener('input', refresh, true);
+        new MutationObserver(refresh).observe(host, { childList: true, characterData: true, subtree: true });
     }
 
     // Sent chat already has native dir. Queue chrome, the card, and the
@@ -1921,22 +1906,9 @@
         function blocked(el) {
             return Boolean(el.closest && el.closest(protectedSurface));
         }
-        // dir=auto on the contenteditable root hides descendant text from its
-        // own heuristic, so the caret stays LTR. Mark each block instead. A
-        // root with no blocks (or the Plan editor, whose node views reject
-        // inner dir writes) keeps a single dir=auto on the editor element.
-        var composers = root.querySelectorAll("[data-composer-editor] .ProseMirror");
-        for (var i = 0; i < composers.length; i++) {
-            var editor = composers[i];
-            if (blocked(editor)) continue;
-            var blocks = editor.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote");
-            if (!blocks.length) {
-                markGrokMajority(editor);
-                continue;
-            }
-            for (var b = 0; b < blocks.length; b++) {
-                if (!blocked(blocks[b])) markGrokMajority(blocks[b]);
-            }
+        var hosts = root.querySelectorAll('[data-composer-editor]');
+        for (var i = 0; i < hosts.length; i++) {
+            if (!blocked(hosts[i])) observeGrokComposer(hosts[i]);
         }
         var queues = root.querySelectorAll(".mg-queue-label");
         for (var q = 0; q < queues.length; q++) {
@@ -1952,7 +1924,6 @@
             if (plans[p].closest && plans[p].closest("[data-composer-editor]")) continue;
             markGrokAuto(plans[p]);
         }
-        if (root === document || root === document.documentElement) applyGrokComposerCss();
         var cardSpans = root.querySelectorAll("[data-plan-execution-card] span");
         for (var s = 0; s < cardSpans.length; s++) {
             var span = cardSpans[s];

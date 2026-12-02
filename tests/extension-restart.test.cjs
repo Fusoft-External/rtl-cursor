@@ -368,6 +368,16 @@ test("updated watcher installation copies the new script without launching a con
   assert.equal(harness.spawnCalls.some((call) => call.command === "wscript.exe"), true);
 });
 
+test("incomplete watcher resources never fall back to console processes", async () => {
+  for (const name of ["rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe"]) {
+    const harness = createHarness();
+    harness.files.delete(windowsPath.join(extensionPath, "resources", name));
+    await harness.sandbox.installBackgroundWatch(extensionPath);
+    assert.deepEqual(harness.spawnCalls, [], name);
+    assert.deepEqual(harness.execCalls, [], name);
+  }
+});
+
 test("watcher migration never stops a reused PID belonging to an unrelated process", async () => {
   const harness = createHarness();
   harness.setFile(watchPidPath, "9876");
