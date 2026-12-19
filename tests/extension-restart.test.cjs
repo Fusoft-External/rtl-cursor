@@ -30,7 +30,6 @@ function createHarness(options = {}) {
     [mainJsPath, originalMain],
     [windowsPath.join(home, ".rtl-cursor-enabled"), "1"],
     [windowsPath.join(extensionPath, "resources", "rtl-cursor-watch.ps1"), "# bundled watcher\n"],
-    [windowsPath.join(extensionPath, "resources", "rtl-cursor-watch.vbs"), "' bundled launcher\n"],
     [windowsPath.join(extensionPath, "resources", "rtl-cursor-watch-host.exe"), "MZ"],
     [windowsPath.join(extensionPath, "resources", "rtl-cursor-loader.cjs"), "// bundled loader\n"]
   ]);
@@ -358,18 +357,25 @@ test("autoRelaunch false keeps the editor open after automatic RTL repair", asyn
   assert.equal(harness.spawnCalls.some((call) => call.args.includes("-EncodedCommand") && decodePowerShell(call).includes("Start-Process")), false);
 });
 
-test("updated watcher installation copies the new script without launching a console helper", async () => {
+test("updated watcher installation copies the new script without launching a console helper or VBS", async () => {
   const harness = createHarness();
+  const hostPath = windowsPath.join(stateDir, "rtl-cursor-watch-host.exe");
+  const legacyVbsPath = windowsPath.join(stateDir, "rtl-cursor-watch.vbs");
   harness.setFile(watchScriptPath, "# old watcher\n");
+  harness.setFile(legacyVbsPath, "' legacy vbs\n");
   harness.setFile(watchPidPath, "9876");
   await harness.sandbox.installBackgroundWatch(extensionPath);
   assert.deepEqual(harness.execCalls, [], "A live Cursor session must not start powershell.exe to replace the watcher");
   assert.equal(harness.files.get(watchScriptPath), "# bundled watcher\n");
-  assert.equal(harness.spawnCalls.some((call) => call.command === "wscript.exe"), true);
+  assert.equal(harness.files.has(legacyVbsPath), false, "Legacy VBS launcher must be removed during watcher setup");
+  assert.equal(harness.spawnCalls.some((call) => call.command === "wscript.exe"), false, "wscript.exe must never be used");
+  const hostCall = harness.spawnCalls.find((call) => call.command === hostPath);
+  assert.ok(hostCall, "Windowless watch host must be launched directly");
+  assert.deepEqual(Array.from(hostCall.args), ["--register-startup", watchScriptPath]);
 });
 
 test("incomplete watcher resources never fall back to console processes", async () => {
-  for (const name of ["rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe"]) {
+  for (const name of ["rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe"]) {
     const harness = createHarness();
     harness.files.delete(windowsPath.join(extensionPath, "resources", name));
     await harness.sandbox.installBackgroundWatch(extensionPath);
@@ -425,12 +431,14 @@ test("watcher migration stops the windowless host without touching unrelated pro
 
 test("matching watcher content preserves an existing helper and synchronizes autoReapply", async () => {
   const harness = createHarness({ config: { autoReapply: false } });
+  const hostPath = windowsPath.join(stateDir, "rtl-cursor-watch-host.exe");
   harness.setFile(watchScriptPath, "# bundled watcher\n");
   harness.setFile(watchPidPath, "9876");
   await harness.sandbox.installBackgroundWatch(extensionPath);
   assert.deepEqual(harness.execCalls, [], "An unchanged watcher does not need process migration");
   assert.equal(harness.spawnCalls.some((call) => call.command === "reg"), false, "Registry updates must not open a console");
-  assert.equal(harness.spawnCalls.some((call) => call.command === "wscript.exe"), true, "A stopped watcher is started by the windowless launcher");
+  assert.equal(harness.spawnCalls.some((call) => call.command === "wscript.exe"), false, "VBS/wscript must never be spawned");
+  assert.equal(harness.spawnCalls.some((call) => call.command === hostPath), true, "A stopped watcher is started directly by the windowless host");
   assert.equal(harness.files.get(watchPidPath), "9876");
   assert.deepEqual(JSON.parse(harness.files.get(windowsPath.join(stateDir, "watch-settings.json"))), { autoReapply: false, autoRelaunch: true });
 });

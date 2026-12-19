@@ -66,7 +66,7 @@ function syncFontSettings() {
 function watchScriptPath() {
   return pathUser.join(watchStateDir(), "rtl-cursor-watch.ps1");
 }
-function watchVbsPath() {
+function legacyWatchVbsPath() {
   return pathUser.join(watchStateDir(), "rtl-cursor-watch.vbs");
 }
 function watchHostPath() {
@@ -540,31 +540,31 @@ async function installBackgroundWatchNow(extensionPath) {
     ensureWatchStateDir();
     syncWatchSettings();
     const srcScript = pathUser.join(extensionPath, "resources", "rtl-cursor-watch.ps1");
-    const srcVbs = pathUser.join(extensionPath, "resources", "rtl-cursor-watch.vbs");
     const srcHost = pathUser.join(extensionPath, "resources", "rtl-cursor-watch-host.exe");
     const srcLoader = pathUser.join(extensionPath, "resources", LOADER_FILENAME);
     const script = watchScriptPath();
+    const host = watchHostPath();
     const alreadyRunning = watcherLockHeld(script) || watcherPidAlive(script);
     if (fs3.existsSync(srcScript)) {
       copyAtomicFile(srcScript, script);
     }
-    if (fs3.existsSync(srcVbs)) {
-      copyAtomicFile(srcVbs, watchVbsPath());
-    }
     if (fs3.existsSync(srcHost)) {
-      copyAtomicFile(srcHost, watchHostPath());
+      copyAtomicFile(srcHost, host);
     }
     if (fs3.existsSync(srcLoader)) {
       copyAtomicFile(srcLoader, watchLoaderCachePath());
     }
-    const vbs = watchVbsPath();
+    const legacyVbs = legacyWatchVbsPath();
+    if (fs3.existsSync(legacyVbs)) {
+      try { fs3.unlinkSync(legacyVbs); } catch {}
+    }
     if (alreadyRunning) return;
-    if (!fs3.existsSync(script) || !fs3.existsSync(vbs) || !fs3.existsSync(watchHostPath())) {
-      throw new Error("Background watcher requires the bundled script, windowless launcher and host.");
+    if (!fs3.existsSync(script) || !fs3.existsSync(host)) {
+      throw new Error("Background watcher requires the bundled script and windowless host.");
     }
     child_process.spawn(
-      "wscript.exe",
-      ["//nologo", "//B", vbs],
+      host,
+      ["--register-startup", script],
       { detached: true, stdio: "ignore", windowsHide: true }
     ).unref();
   } catch (err) {

@@ -32,6 +32,7 @@ $script:launches = @()
 $script:registryUpdates = @()
 $script:registryHasEntry = $true
 $script:registryCommand = "old watcher command"
+$script:startupApprovedBytes = $null
 $script:reuseProcessId = $false
 $script:refuseStop = $false
 $script:waitFailed = $false
@@ -77,6 +78,10 @@ function Stop-Process {
 function Get-ItemProperty {
     [CmdletBinding()]
     param([string]$LiteralPath, [string]$Name)
+    if ($LiteralPath -like "*StartupApproved*") {
+        if ($script:startupApprovedBytes) { [pscustomobject]@{ RtlCursorWatch = $script:startupApprovedBytes } }
+        return
+    }
     if ($script:registryHasEntry) { [pscustomobject]@{ RtlCursorWatch = $script:registryCommand } }
 }
 function Set-ItemProperty {
@@ -92,7 +97,7 @@ function Start-Process {
     if ($script:launchStartsWatcher) {
         $creationDate = $script:clock.AddMilliseconds(1)
         if ($script:newWatcherIsStale) { $creationDate = $script:clock.AddHours(-1) }
-        $script:processes += [pscustomobject]@{ Name = "powershell.exe"; ProcessId = 404; CreationDate = $creationDate; CommandLine = ('powershell.exe -NoProfile -File "' + $managedPath + '"') }
+        $script:processes += [pscustomobject]@{ Name = "rtl-cursor-watch-host.exe"; ProcessId = 404; CreationDate = $creationDate; CommandLine = ('"' + $FilePath + '" "' + $managedPath + '"') }
     }
 }
 function Get-MigrationUtcNow { return $script:clock }
@@ -105,7 +110,7 @@ function New-FixtureExtension([string]$version, [string]$publisher = "fusoft") {
     $path = Join-Path $extensionRoot ("fusoft.rtl-cursor-" + $version)
     New-Item -ItemType Directory -Path (Join-Path $path "resources") -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $path "package.json"), ('{"name":"rtl-cursor","publisher":"' + $publisher + '","version":"' + $version + '"}'))
-    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
         [System.IO.File]::WriteAllBytes((Join-Path $path ("resources\" + $name)), [System.IO.File]::ReadAllBytes((Join-Path $repositoryRoot ("resources\" + $name))))
     }
     return $path
@@ -113,9 +118,10 @@ function New-FixtureExtension([string]$version, [string]$publisher = "fusoft") {
 function Reset-Fixture {
     [System.IO.File]::WriteAllText($flagPath, "keep enabled")
     [System.IO.File]::WriteAllText($settingsPath, '{"autoReapply":false,"autoRelaunch":false,"custom":"preserve exactly"}')
-    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
         [System.IO.File]::WriteAllText((Join-Path $fixtureState $name), "old content: $name")
     }
+    [System.IO.File]::WriteAllText((Join-Path $fixtureState "rtl-cursor-watch.vbs"), "' legacy vbs")
     [System.IO.File]::WriteAllText((Join-Path $fixtureState "watch.pid"), "303")
     if (Test-Path -LiteralPath $cursorUserSettings) { Remove-Item -LiteralPath $cursorUserSettings -Force }
     $script:processes = @(
@@ -128,6 +134,7 @@ function Reset-Fixture {
     $script:registryUpdates = @()
     $script:registryHasEntry = $true
     $script:registryCommand = "old watcher command"
+    $script:startupApprovedBytes = $null
     $script:reuseProcessId = $false
     $script:refuseStop = $false
     $script:waitFailed = $false
@@ -161,15 +168,17 @@ try {
     Assert-True ($result.Version -eq "1.0.13") "explicit installed extension must select requested version"
     Assert-True ($script:stopped.Count -eq 1 -and $script:stopped[0] -eq 101) "only exact-path managed watcher may be stopped, independent of stale PID file"
     Assert-True (@($script:processes | Where-Object { $_.ProcessId -eq 202 -or $_.ProcessId -eq 303 }).Count -eq 2) "other PowerShell session and Cursor must remain untouched"
-    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
         Assert-True (([Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $fixtureState $name)))) -eq
             ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $releaseExtension ("resources\" + $name)))))) "all managed resources must be atomically deployed"
     }
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixtureState "rtl-cursor-watch.vbs"))) "legacy VBS launcher must be removed after successful migration"
     Assert-True (([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($settingsPath))) -eq [Convert]::ToBase64String($preferences)) "watch settings must be preserved byte for byte"
     Assert-True (([System.IO.File]::ReadAllText($flagPath)) -eq "keep enabled") "enabled flag must be preserved"
-    Assert-True ($script:launches.Count -eq 1 -and (Split-Path -Leaf $script:launches[0].FilePath) -eq "wscript.exe" -and $script:launches[0].WindowStyle -eq "Hidden") "only hidden managed wscript launcher may be started"
-    Assert-True ($script:launches[0].ArgumentList[2] -eq ('"' + (Join-Path $fixtureState "rtl-cursor-watch.vbs") + '"')) "managed VBS path with spaces must stay quoted"
-    Assert-True ($script:registryUpdates.Count -eq 1 -and $script:registryUpdates[0].Name -eq "RtlCursorWatch") "existing Run value must be updated without touching other startup settings"
+    $expectedHost = Join-Path $fixtureState "rtl-cursor-watch-host.exe"
+    Assert-True ($script:launches.Count -eq 1 -and $script:launches[0].FilePath -eq $expectedHost -and $script:launches[0].WindowStyle -eq "Hidden") "only hidden managed watch host may be started directly"
+    Assert-True ($script:launches[0].ArgumentList[0] -eq ('"' + $managedPath + '"')) "managed script path with spaces must stay quoted"
+    Assert-True ($script:registryUpdates.Count -eq 1 -and $script:registryUpdates[0].Name -eq "RtlCursorWatch" -and $script:registryUpdates[0].Value -eq ('"' + $expectedHost + '" "' + $managedPath + '"')) "existing Run value must be updated to launch host directly without VBS"
     Assert-True (@(Get-ChildItem -LiteralPath $fixtureState -Filter "*.upgrade-*").Count -eq 0) "successful upgrade must clean staging and backup files"
     Pass "existing enabled watcher migrates safely without changing preferences or Cursor"
 
@@ -222,6 +231,18 @@ try {
     $initialized = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json
     Assert-True ($script:registryUpdates.Count -eq 0 -and $initialized.autoReapply -eq $true -and $initialized.autoRelaunch -eq $true) "absent startup entry stays absent; missing preference and user settings files use configured defaults"
     Pass "startup disabled status is preserved and missing legacy settings use defaults"
+
+    Reset-Fixture
+    $script:registryHasEntry = $false
+    $script:startupApprovedBytes = [byte[]]@(2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    Update-AgentWatcher $fixtureHome $releaseExtension | Out-Null
+    Assert-True ($script:registryUpdates.Count -eq 1 -and $script:registryUpdates[0].Name -eq "RtlCursorWatch") "Run entry removed while StartupApproved remained enabled must be restored to direct host command"
+    Reset-Fixture
+    $script:registryHasEntry = $false
+    $script:startupApprovedBytes = [byte[]]@(3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    Update-AgentWatcher $fixtureHome $releaseExtension | Out-Null
+    Assert-True ($script:registryUpdates.Count -eq 0) "StartupApproved disabled state must not recreate Run entry"
+    Pass "Run entry removed externally is restored only when StartupApproved stayed enabled"
 
     Reset-Fixture
     Remove-Item -LiteralPath $settingsPath -Force
@@ -287,7 +308,7 @@ try {
         $rejected = $false
         try { Update-AgentWatcher $fixtureHome $releaseExtension | Out-Null } catch { $rejected = $true }
         Assert-True ($rejected -and $script:launches.Count -eq 0) "partial deployment failure must abort watcher launch"
-        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
             Assert-True (([System.IO.File]::ReadAllText((Join-Path $fixtureState $name))) -eq "old content: $name") "partial deployment must restore original managed resources"
         }
     } finally { Set-Item -LiteralPath Function:\Publish-WatcherFileStage -Value $originalPublish }
@@ -305,7 +326,7 @@ try {
         $rejected = $false
         try { Update-AgentWatcher $fixtureHome $releaseExtension $fixtureRoaming | Out-Null } catch { $rejected = $true }
         Assert-True ($rejected -and $script:launches.Count -eq 0 -and -not (Test-Path -LiteralPath $settingsPath)) "partial migration must roll back newly initialized preferences with other resources"
-        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
             Assert-True (([System.IO.File]::ReadAllText((Join-Path $fixtureState $name))) -eq "old content: $name") "preference publication failure must restore original watcher files"
         }
     } finally { Set-Item -LiteralPath Function:\Publish-WatcherFileStage -Value $originalPublish }

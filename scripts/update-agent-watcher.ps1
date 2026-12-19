@@ -20,7 +20,7 @@ function Get-InstalledWatcherPackage([string]$candidatePath) {
     $version = [version]$manifest.version
     if ($version -lt [version]"1.0.13") { throw "Install RTL Cursor 1.0.13 or later before upgrading the watcher." }
     $files = @{}
-    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
+    foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs")) {
         $sourcePath = Join-Path $resolved ("resources\" + $name)
         $bytes = [System.IO.File]::ReadAllBytes($sourcePath)
         if ($bytes.Length -eq 0) { throw "The installed extension resource is empty: $name" }
@@ -128,13 +128,27 @@ function Restore-WatcherFileStage($stage) {
     $stage.Published = $false
 }
 
-function Update-ExistingWatcherStartup([string]$vbsPath) {
+function Update-ExistingWatcherStartup([string]$hostPath, [string]$scriptPath) {
     $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    $approvedKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
     $existing = Get-ItemProperty -LiteralPath $runKey -Name "RtlCursorWatch" -ErrorAction SilentlyContinue
-    # Preserve a missing/disabled startup entry and Windows StartupApproved.
-    if (-not $existing -or -not $existing.PSObject.Properties["RtlCursorWatch"]) { return }
-    $command = 'wscript.exe //nologo //B "' + $vbsPath + '"'
-    if ($existing.RtlCursorWatch -ne $command) {
+    $hasRunEntry = ($existing -and $existing.PSObject.Properties["RtlCursorWatch"])
+    $restoreApproved = $false
+    if (-not $hasRunEntry) {
+        # If an external tool (e.g., Defender removing the old VBS) deleted the
+        # Run entry while Windows StartupApproved still records it as enabled
+        # (leading byte 0x02), restore the direct host startup command.
+        $approved = Get-ItemProperty -LiteralPath $approvedKey -Name "RtlCursorWatch" -ErrorAction SilentlyContinue
+        if ($approved -and $approved.PSObject.Properties["RtlCursorWatch"]) {
+            $bytes = $approved.RtlCursorWatch
+            if ($bytes -is [byte[]] -and $bytes.Length -gt 0 -and $bytes[0] -eq 2) {
+                $restoreApproved = $true
+            }
+        }
+        if (-not $restoreApproved) { return }
+    }
+    $command = '"' + $hostPath + '" "' + $scriptPath + '"'
+    if (-not $hasRunEntry -or $existing.RtlCursorWatch -ne $command) {
         Set-ItemProperty -LiteralPath $runKey -Name "RtlCursorWatch" -Value $command -ErrorAction Stop
     }
 }
@@ -201,7 +215,8 @@ function Update-AgentWatcher([string]$homeDirectory, [string]$requestedPath, [st
     $package = Find-InstalledWatcherPackage $homeDirectory $requestedPath
     $stateDirectory = Join-Path $homeDirectory ".rtl-cursor"
     $scriptPath = Join-Path $stateDirectory "rtl-cursor-watch.ps1"
-    $vbsPath = Join-Path $stateDirectory "rtl-cursor-watch.vbs"
+    $hostPath = Join-Path $stateDirectory "rtl-cursor-watch-host.exe"
+    $legacyVbsPath = Join-Path $stateDirectory "rtl-cursor-watch.vbs"
     $files = $package.Files
     $settingsPath = Join-Path $stateDirectory "watch-settings.json"
     if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
@@ -214,7 +229,7 @@ function Update-AgentWatcher([string]$homeDirectory, [string]$requestedPath, [st
     New-Item -ItemType Directory -Path $stateDirectory -Force | Out-Null
     try {
         # Prepare all complete files before stopping any managed helper.
-        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch.vbs", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs", "watch-settings.json")) {
+        foreach ($name in @("rtl-cursor-watch.ps1", "rtl-cursor-watch-host.exe", "rtl-cursor-loader.cjs", "watch-settings.json")) {
             if (-not $files.ContainsKey($name)) { continue }
             $stage = New-WatcherFileStage (Join-Path $stateDirectory $name) $files[$name]
             if ($name -eq "watch-settings.json") { $stage.PreserveIfAppeared = $true }
@@ -231,13 +246,15 @@ function Update-AgentWatcher([string]$homeDirectory, [string]$requestedPath, [st
             throw
         }
         # Existing watch-settings.json and the enabled flag remain untouched.
+        if (Test-Path -LiteralPath $legacyVbsPath) {
+            try { Remove-Item -LiteralPath $legacyVbsPath -Force } catch {}
+        }
         $pidFile = Join-Path $stateDirectory "watch.pid"
         if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force }
-        Update-ExistingWatcherStartup $vbsPath
+        Update-ExistingWatcherStartup $hostPath $scriptPath
         if (-not (Test-Path -LiteralPath $flagPath -PathType Leaf)) { throw "RTL was disabled during upgrade. Watcher was not launched." }
-        $wscript = Join-Path $env:SystemRoot "System32\wscript.exe"
         $launchRequested = Get-MigrationUtcNow
-        Start-Process -FilePath $wscript -ArgumentList @("//nologo", "//B", ('"' + $vbsPath + '"')) -WindowStyle Hidden -ErrorAction Stop | Out-Null
+        Start-Process -FilePath $hostPath -ArgumentList @('"' + $scriptPath + '"') -WindowStyle Hidden -ErrorAction Stop | Out-Null
         Wait-NewManagedWatcher $scriptPath $launchRequested
         return [pscustomobject]@{ Version = $package.Version.ToString(); ExtensionPath = $package.Path; WatcherPath = $scriptPath }
     } finally {

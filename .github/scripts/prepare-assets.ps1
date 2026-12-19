@@ -13,13 +13,13 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $PackagePath))
 try {
     foreach ($entry in $archive.Entries) {
-        if ($entry.FullName -match '^extension/(\.github|\.git|tests|scripts|src|node_modules|releases)/|\.(map|vsix)$') {
-            throw "Development or old installer file included: $($entry.FullName)"
+        if ($entry.FullName -match '^extension/(\.github|\.git|tests|scripts|src|node_modules|releases)/|\.(map|vsix|vbs)$') {
+            throw "Development, legacy VBS, or old installer file included: $($entry.FullName)"
         }
     }
     foreach ($file in @('package.json', 'readme.md', 'dist/extension.js', 'dist/uninstall.js',
         'resources/rtl.js', 'resources/rtl-cursor-loader.cjs', 'resources/rtl-vscode-native.cjs',
-        'resources/rtl-cursor-watch.ps1', 'resources/rtl-cursor-watch.vbs', 'resources/rtl-cursor-watch-host.exe',
+        'resources/rtl-cursor-watch.ps1', 'resources/rtl-cursor-watch-host.exe',
         'resources/markdown-preview-rtl.css', 'resources/icon.png', 'LICENSE.txt', 'NOTICE',
         'resources/fonts/OFL.txt', 'resources/fonts/Vazirmatn-Regular.ttf', 'resources/fonts/Vazirmatn-Bold.ttf')) {
         $entry = $archive.GetEntry("extension/$file")

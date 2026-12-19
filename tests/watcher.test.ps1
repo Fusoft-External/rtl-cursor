@@ -3,14 +3,13 @@
 $ErrorActionPreference = "Stop"
 $watcherPath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-watch.ps1"
 $vbsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-watch.vbs"
-$vbs = [System.IO.File]::ReadAllText($vbsPath)
-if ($vbs -notmatch 'rtl-cursor-watch-host\.exe') { throw "launcher must start the Windows-subsystem host so the helper has no console" }
-if ($vbs -match '16777224|CreateFlags\s*=\s*8\b') { throw "DETACHED_PROCESS must not be used; powershell exits immediately" }
-if ($vbs -match 'powershell\.exe -') { throw "the launcher must not start powershell.exe; that console flashes on screen" }
+if (Test-Path -LiteralPath $vbsPath) { throw "legacy VBS launcher must be removed so Windows Defender does not quarantine it" }
 $hostCsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "resources\rtl-cursor-watch-host.cs"
 $hostCs = [System.IO.File]::ReadAllText($hostCsPath)
 if ($hostCs -notmatch 'target:winexe') { throw "watch host must compile as a Windows-subsystem executable" }
 if ($hostCs -notmatch 'STAThread') { throw "watch host must run the PowerShell runspace as STA" }
+if ($hostCs -notmatch '--register-startup') { throw "watch host must support direct startup registration without a VBS wrapper" }
+if ($hostCs -notmatch 'RemoveLegacyVbs') { throw "watch host must remove any leftover rtl-cursor-watch.vbs file" }
 if ($hostCs -notmatch 'SetWinEventHook') { throw "watch host must hide Cursor agent consoles as soon as Windows shows them" }
 if ($hostCs -notmatch 'HideConsole\(hwnd\)') { throw "agent consoles must be hidden before any slower process inspection" }
 if ($hostCs -match 'CreateToolhelp32Snapshot') { throw "agent console detection must not snapshot every process before hiding the window" }

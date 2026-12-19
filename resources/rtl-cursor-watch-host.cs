@@ -1,4 +1,6 @@
 // Windows-subsystem host for rtl-cursor-watch.ps1.
+// Runs directly without any VBS/wscript wrapper so Windows Defender does not
+// flag a script launcher and no console window is ever created.
 // powershell.exe is a console app: Windows shows its hidden console for ~2s on
 // a normal Cursor close (CTRL_CLOSE), but not on End Task. This host has no
 // console, so that close flash cannot appear.
@@ -6,10 +8,12 @@
 // in the middle of work and again on a normal close. The hook hides it.
 //
 // csc /nologo /target:winexe /optimize+ /r:"System.Management.Automation.dll" /out:rtl-cursor-watch-host.exe rtl-cursor-watch-host.cs
+using Microsoft.Win32;
 using System;
 using System.IO;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -42,10 +46,31 @@ internal static class RtlCursorWatchHost
             return 1;
         }
 
+        bool registerStartup = false;
+        string rawScriptPath = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--register-startup", StringComparison.OrdinalIgnoreCase))
+            {
+                registerStartup = true;
+            }
+            else if (rawScriptPath == null)
+            {
+                rawScriptPath = args[i];
+            }
+        }
+
+        if (string.IsNullOrEmpty(rawScriptPath))
+        {
+            return 1;
+        }
+
         string scriptPath;
+        string hostPath;
         try
         {
-            scriptPath = Path.GetFullPath(args[0]);
+            scriptPath = Path.GetFullPath(rawScriptPath);
+            hostPath = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
         }
         catch
         {
@@ -56,6 +81,9 @@ internal static class RtlCursorWatchHost
         {
             return 1;
         }
+
+        SyncStartupRegistration(hostPath, scriptPath, registerStartup);
+        RemoveLegacyVbs(scriptPath);
 
         Thread hider = new Thread(HideAgentConsoles);
         hider.IsBackground = true;
@@ -83,6 +111,48 @@ internal static class RtlCursorWatchHost
         catch
         {
             return 2;
+        }
+    }
+
+    private static void SyncStartupRegistration(string hostPath, string scriptPath, bool createIfMissing)
+    {
+        try
+        {
+            string command = "\"" + hostPath + "\" \"" + scriptPath + "\"";
+            using (RegistryKey runKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+            {
+                if (runKey == null) return;
+                string existing = runKey.GetValue("RtlCursorWatch") as string;
+                if (createIfMissing ||
+                    (!string.IsNullOrEmpty(existing) &&
+                     existing.IndexOf("rtl-cursor-watch.vbs", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    if (!string.Equals(existing, command, StringComparison.Ordinal))
+                    {
+                        runKey.SetValue("RtlCursorWatch", command, RegistryValueKind.String);
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void RemoveLegacyVbs(string scriptPath)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(scriptPath);
+            if (string.IsNullOrEmpty(dir)) return;
+            string legacyVbs = Path.Combine(dir, "rtl-cursor-watch.vbs");
+            if (File.Exists(legacyVbs))
+            {
+                File.Delete(legacyVbs);
+            }
+        }
+        catch
+        {
         }
     }
 

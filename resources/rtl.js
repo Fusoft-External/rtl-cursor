@@ -28,8 +28,8 @@
     try {
         var grokHref = String(location && location.href || "");
         isGrokBuildDocument = window.__cursorRtlHost === "grok-build" ||
-            /cursor-file:\/\/renderer\/index\.html(?:[?#]|$)/.test(grokHref) ||
-            /\/molten\/dist\/renderer\/index\.html(?:[?#]|$)/.test(grokHref);
+            /cursor-file:\/\/renderer\/(?:index|popout-chat-window)\.html(?:[?#]|$)/.test(grokHref) ||
+            /\/molten\/dist\/renderer\/(?:index|popout-chat-window)\.html(?:[?#]|$)/.test(grokHref);
     } catch (e) {
         isGrokBuildDocument = false;
     }

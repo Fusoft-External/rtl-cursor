@@ -1,7 +1,7 @@
 # RTL Cursor background watch — re-applies main.js patch after Cursor updates
 # without needing the full IDE / extension host (so Agent Window works too).
-# Launch via rtl-cursor-watch.vbs -> rtl-cursor-watch-host.exe so the helper
-# is a Windows-subsystem process with no console.
+# Launch directly via rtl-cursor-watch-host.exe so the helper is a
+# Windows-subsystem process with no console and no VBS wrapper.
 $ErrorActionPreference = "SilentlyContinue"
 $homeDir = $env:USERPROFILE
 $flagPath = Join-Path $homeDir ".rtl-cursor-enabled"

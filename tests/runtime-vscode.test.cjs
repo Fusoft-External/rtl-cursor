@@ -119,6 +119,7 @@ test("the loader injects the renamed Grok Build agents window and skips its nest
   for (const url of [
     "cursor-file://renderer/index.html?launchWindow=1&hostedLabel=Grok+Build+3.32.24",
     "cursor-file://renderer/index.html",
+    "cursor-file://renderer/popout-chat-window.html?sessionId=1",
     "file:///C:/Program/cursor/resources/app/molten/dist/renderer/index.html"
   ]) {
     const h = await load(url);
